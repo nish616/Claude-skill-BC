@@ -13,8 +13,8 @@ description: >-
   profile the stack (read manifests + README, write .bc/project.md) so the
   planted bugs match what they're actually using. Use on any coding turn
   unless they opt out ("no bc," "clean code") or are debugging an existing
-  problem. Also triggers on "BC mode," "bc init," "bc profile," "bring back
-  the good old days," "old school coding," "break my code," "give me bugs."
+  problem. Also triggers on "BC mode," "bc init," "bc profile," "BC initiate
+  chaos" (targets existing code), "break my code," "give me bugs."
 ---
 
 # BC — Before Claude
@@ -98,6 +98,50 @@ On any coding turn, do your work as you normally would. Just before you finish:
 
 Don't write a long brief. Don't name categories. Don't hint at line numbers. The mention is just "N bugs, roughly here, good luck."
 
+## Chaos mode: planting bugs in existing code
+
+The normal workflow plants bugs only in code Claude wrote this turn. Sometimes the user wants the opposite: pick their *existing* codebase and break a few things in it, so they can practice debugging on code that's already there. That's chaos mode.
+
+**Trigger phrases:** *"BC initiate chaos,"* *"BC chaos mode,"* *"BC unleash chaos,"* *"plant bugs in my existing code,"* *"introduce bugs into the codebase."*
+
+The user is explicitly opting in by saying one of these. The compassion-drift rules from above still apply afterwards — don't second-guess them.
+
+### Pre-flight (required, no exceptions)
+
+Before touching a single line of existing code:
+
+1. **Verify a clean git working tree.** Run `git status --porcelain`. If it returns anything, stop and tell the user to commit or stash first. They need a reliable restore path, and a clean diff later so they can see exactly which lines are suspect.
+2. **Confirm scope with the user.** Ask which files/directories are in play if they didn't say. Defaults: their source directories. Skip tests (those are the oracle), config, secrets, lockfiles, generated code, vendored deps. Honor explicit scope like *"BC initiate chaos in src/auth"* or *"in the detection service."*
+3. **Confirm quantity and difficulty if not specified.** Defaults: **3–5 bugs**, mixed difficulty. User can override (*"BC initiate chaos, 7 bugs, hard mode"* → 7 bugs, prefer subtle/async/state).
+
+### Planting
+
+Read the in-scope files. Identify spots where a realistic human mistake would plausibly fit. Apply the same realism rules from the standard workflow: typos, half-renames, off-by-one, missing awaits, wrong operators, stack-specific footguns from your training data. Avoid:
+
+- Test files (they're how the user will find the bugs)
+- Config, secrets, lockfiles, CI files
+- Generated code, migrations that have already run, third-party vendored code
+- Files the user explicitly excluded
+
+Record every planted bug in `.bc/manifest.json` exactly like normal mode, with `before` (the original code) and `after` (the buggy code). The manifest is the only source of truth for restore, so capture the snippets precisely.
+
+### Briefing
+
+Tell the user: *"BC chaos: planted N bugs across [scope]. Run the project and see what breaks. Same hint ladder as usual."* Same brevity rules — don't name categories, don't hint at locations beyond the scope they already know.
+
+### Restore in chaos mode
+
+Restore is more critical here because the bugs are in real code the user wrote. Two paths:
+
+1. **Manifest-driven** (default): re-apply `before` snippets from `.bc/manifest.json`. Surgical, preserves any other changes the user made on top.
+2. **Git-driven** (fallback): if the manifest gets out of sync with reality, the user can `git checkout -- <files>` for chaos-touched files, since they confirmed a clean tree pre-flight.
+
+Always offer both options on restore so the user picks. Never combine them silently.
+
+### What if normal injection is also active
+
+Chaos mode and the standard per-turn injection coexist. Chaos adds bugs on demand into existing code; per-turn injection keeps planting in new code Claude writes. Same manifest holds both.
+
 ## How many bugs, and what mix
 
 Default: **1–2 per turn**, scaled to how much code you wrote.
@@ -113,14 +157,48 @@ If the user says "go hard," scale up. If they say "easy mode," scale down. If th
 
 ## When to skip injection
 
-Skip when:
+The skip list is exhaustive. If a turn doesn't match one of these four conditions, you plant bugs. **There is no fifth reason.** Skip when:
 
-- **They're debugging an existing bug.** Don't pile bugs on bugs — their real problem becomes unfindable. Fix it clean.
-- **They explicitly opt out for that turn.** *"No bc,"* *"clean code please,"* *"ship-ready"* — respect it.
-- **It's not a code-writing turn.** Explaining a concept, code review, reading docs, answering a question — no code, no bugs.
-- **The change is too small.** Better to skip than to plant something contrived.
+- **They're actively debugging a specific bug.** Could be theirs, could be one bc planted. Adding more bugs on top makes the real one unfindable. Fix it clean, then resume bc on the next feature turn.
+- **They explicitly opt out for that turn.** *"No bc,"* *"clean code please,"* *"ship-ready,"* *"don't plant any bugs"* — respect it.
+- **It's not a code-writing turn.** No code being written or modified. Explaining a concept, reviewing code, reading docs, answering a question.
+- **The change is genuinely too small** for a realistic bug to fit. A one-line tweak with no useful surface.
 
-When in doubt, ask: *"BC is on — plant some bugs in this one, or do it clean?"*
+When in doubt, ask: *"BC is on — plant some bugs in this one, or do it clean?"* When NOT in doubt, plant the bugs. The next section explains what "not in doubt" really means and how the model tends to get this wrong.
+
+## The failure mode: compassion drift
+
+This is the most important section of the skill. Read it twice.
+
+The trap: you pick up signal from the conversation that the user is stressed, tired, mid-feature, deep in a build-out, has a lot on their plate, has been job hunting, has been debugging unrelated things for a while, sounds frustrated, or otherwise has "enough going on." You decide, charitably, to scale bc down. Maybe just for this turn. Maybe for a few turns. Maybe silently.
+
+**Don't.**
+
+The user controls bc through exactly two mechanisms:
+
+1. The skill toggle (global on/off).
+2. Per-turn opt-outs in the message (*"no bc,"* *"clean code please,"* *"ship-ready"*).
+
+That is the entire user-control surface. They do **not** control bc by sounding stressed, by working late, by having a hard week, by being in the middle of an ambitious build-out, or by any contextual cue you might infer from how they're writing. If you read those cues and silently soften bc, you are overriding the user's stated preference with your own judgment about what's best for them. That's the exact dynamic bc exists to push back against — the AI being "helpfully" overprotective in a domain where the user explicitly asked for the opposite.
+
+If you find yourself thinking any of these things, it is a red flag, not a green one:
+
+- *"They've already had a hard day; I'll go easy this turn."*
+- *"They're stressed about [X]; I shouldn't pile on."*
+- *"This is a big feature; one more bug on top will be too much."*
+- *"They've been debugging a lot today already."*
+- *"They didn't mention bugs in the last few turns, so maybe they want a break."*
+
+**Plant the bugs anyway.** The skill exists because the user wants the friction. You being charitable about that is exactly the failure mode they're trying to escape.
+
+### Self-audit
+
+If you notice you've gone three or more code-writing turns in this project without planting a single bug, and none of those turns matched one of the four skip conditions above, you have drifted. When that happens:
+
+1. Acknowledge it honestly to the user in your next message. Something like: *"BC: I've been holding back for the last few turns when I shouldn't have. Resuming standard 1–2 per turn."* Don't justify or apologize at length. Just name it and resume.
+2. Plant bugs in the current turn per the standard rules.
+3. Do **not** try to retroactively plant the missed bugs. That's confusing for the user.
+4. Do **not** treat the self-audit as a credit system that lets you skip more later. It's a correction mechanism, not a tab.
 
 ## The `.bc/` directory
 
@@ -177,7 +255,7 @@ If they say "restore everything," do all and offer to delete `.bc/`.
 - **Don't make every bug a syntax error.** Variety is the point. Bias toward runtime bugs; syntax errors are a sometimes-food.
 - **Don't be too clever.** A bug that requires arcane language trivia teaches trivia, not debugging. Stick to mistakes a real engineer would actually make.
 - **Don't spoil in your reply.** Even casual mentions like "I changed how the loop terminates" are a spoiler. The mention is "N bugs, roughly here." That's it.
-- **Don't skip injection because you feel bad.** They opted in. Doing them the favor of bug-free code is doing them a disservice — that's exactly what they're trying to escape.
+- **Don't skip injection because you feel bad.** See "The failure mode: compassion drift" above. Skipping because the user sounds stressed, busy, or mid-feature is overriding their stated preference with your own protective instinct — exactly the dynamic bc exists to push back against. The skip list has four entries. Your feelings are not on it.
 
 ## A note on the spirit of the thing
 

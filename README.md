@@ -10,6 +10,8 @@ When this skill is enabled, every coding turn comes with 1–2 deliberately plan
 
 You then have to find them. The skill keeps an answer key. It'll give you hints when you ask, reveal when you give up, and restore the code when you're done.
 
+There's also a **chaos mode** for when you want to practice on your existing codebase rather than waiting for the next feature you ask Claude to build. See below.
+
 ---
 
 ## How it feels in practice
@@ -54,8 +56,8 @@ That's it. The skill is now active across all your Claude conversations.
 ### Option B: Claude Code CLI (auto-discovery)
 
 ```bash
-git clone https://github.com/<your-username>/bc-skill.git
-cp -r bc-skill/bc ~/.claude/skills/bc
+git clone https://github.com/nish616/Claude-skill.git
+cp -r Claude-skill/bc ~/.claude/skills/bc
 ```
 
 Restart Claude Code; the skill loads automatically. (Toggle still controllable via the UI if you have the desktop app.)
@@ -71,11 +73,28 @@ When BC activates in a new project:
 3. **Plants bugs in code Claude writes**, biased toward what's realistic for the stack. The skill uses a generic catalog of universal mistakes (typos, off-by-one, async, etc.) plus Claude's own knowledge of stack-specific footguns (React stale closures, Docker port-mapping mishaps, vision-model BGR/RGB swaps, ORM N+1 — whatever fits).
 4. **Tracks every planted bug** in `.bc/manifest.json` so it can give hints, reveal, or restore later.
 
+### Chaos mode (planting bugs in your existing code)
+
+Normal mode only plants bugs in code Claude writes during a turn. Your existing code is sacred by default. Sometimes that's not what you want. Sometimes you want to practice debugging on the actual codebase you already built.
+
+**Trigger:** say `"BC initiate chaos"`. Variants like `"BC chaos mode"` or `"plant bugs in my existing code"` also work.
+
+**Before it fires:**
+
+1. Your git working tree must be clean. bc will refuse otherwise. This is so you have a guaranteed restore path, and a clean diff later for spotting which lines are suspect.
+2. bc will ask for scope and quantity if you didn't specify. Defaults: 3 to 5 bugs across your source directories, mixed difficulty. You can override with phrases like `"BC initiate chaos in src/auth, 7 bugs, hard mode"`.
+3. bc skips test files by default (they're how you'll find the bugs), along with config, secrets, lockfiles, and generated code.
+
+**Restoring chaos bugs:** since they're in your real code, restore is more critical. bc offers two paths and lets you pick: surgical (re-apply the `before` snippet from the manifest, preserving any other changes) or wholesale (`git checkout -- <files>`, safe because the pre-flight guaranteed a clean starting tree).
+
+Chaos mode and normal injection coexist. Chaos plants bugs on demand in existing code; normal injection keeps planting in new code Claude writes. Same manifest, same hint ladder, same reveal.
+
 ### Opting out
 
 - **Globally:** toggle the skill off in Customize → Skills.
 - **Per-turn:** say `"clean code please"` or `"no bc on this one"` in your message.
 - **Automatically:** the skill skips itself when you're debugging an existing problem (no piling bugs on bugs).
+- **Note:** chaos mode never fires automatically. It requires explicit invocation.
 
 ### Hint ladder
 
